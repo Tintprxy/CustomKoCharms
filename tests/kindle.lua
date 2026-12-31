@@ -1,4 +1,5 @@
 -- Run under the released ARM LuaJIT from inside the KindleHF koreader folder.
+io.stdout:setvbuf("no")
 require("setupkoenv")
 local root,port,ca,scenario=unpack(arg)
 package.path=root.."/customkocharms.koplugin/?.lua;"..package.path
@@ -36,7 +37,7 @@ require("ckc_install").apply=function(_,bytes,v)
         assert(bytes:sub(1,2)=="PK" and #bytes>3000000)
         print("Verified public ZIP",v,#bytes)
     else
-        assert(bytes=="test package" and v=="1.1.2")
+        assert(#bytes==3500000 and v=="1.1.2")
     end
     installed=true
     return "test backup"

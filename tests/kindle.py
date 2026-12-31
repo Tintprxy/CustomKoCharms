@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 root = pathlib.Path(__file__).resolve().parents[1]
 koreader = pathlib.Path(sys.argv[1]).resolve()
-payload = b'test package'
+payload = b'x' * 3500000
 requests = []
 
 
