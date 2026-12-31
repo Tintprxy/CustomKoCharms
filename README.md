@@ -2,15 +2,17 @@
 
 Adds 30 color charms to [Bookshelf](https://github.com/AndyHazz/bookshelf.koplugin) in KOReader. [Avatar](previews/avatar.png) · [Villains](previews/villains.png) · [Legends](previews/legends.png)
 
-## Upgrade from 1.1.0 on Bookshelf 6.0.2
+## Recover “Secure update unavailable” on KOReader 2026.07.1
 
-The 1.1.0 updater rejects 6.0.2 before downloading anything. Use this one-time helper to update in place.
+Versions 1.1.0 and 1.1.1 require a hostname helper absent from the KindleHF build. They stop before reaching GitHub. A one-time file transfer restores the in-app updater.
 
-1. Save [2-customkocharms-111.lua](https://github.com/Tintprxy/CustomKoCharms/releases/download/v1.1.1/2-customkocharms-111.lua) in **koreader/patches/** on your Kindle. Keep its exact filename and enable KOReader user patches.
-2. Restart KOReader. Open **Tools → More tools → CustomKoCharms → Check for updates**. The old renderer still says inactive at this point.
-3. Confirm **Install**, then restart KOReader. Check for **CustomKoCharms 1.1.1** and **Bookshelf 6.0.2 (compatible)**. You can remove the helper now. It does nothing on 1.1.1.
+1. Save [2-customkocharms-112.lua](https://github.com/Tintprxy/CustomKoCharms/releases/download/v1.1.2/2-customkocharms-112.lua) to **koreader/patches/**. Keep the exact filename. Enable KOReader user patches.
+2. Restart KOReader and choose **Tools → More tools → CustomKoCharms → Check for updates**.
+3. Confirm **Install**, then restart. Verify **1.1.2** in the menu. You can remove the helper now. It is inactive on the patched version.
 
-The helper only recognizes the public 1.1.1 release on this exact version pair while it is the latest release. It never changes Bookshelf, the KOReader core or plugin files. The existing updater performs the download, verification, backup and installation. On Bookshelf 7.0.2–7.0.x, skip the helper and use Check for updates directly.
+The helper runs the corrected updater in memory. It keeps HTTPS chain and hostname checks, SHA-256 validation, automatic backup and rollback. You do not need to reinstall the plugin or replace any artwork. [Release checksums](https://github.com/Tintprxy/CustomKoCharms/releases/download/v1.1.2/SHA256SUMS) cover both files.
+
+If another error appears, record the full message. Look for `[CustomKoCharms update]` in `koreader/crash.log` on Kindle. Enable KOReader verbose logging for progress messages. Check the Kindle clock and Wi-Fi for certificate errors. A missing CA bundle requires restoring KOReader’s original **data/ca-bundle.crt** from the matching official package.
 
 ## First installation
 
