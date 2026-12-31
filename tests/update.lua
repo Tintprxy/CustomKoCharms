@@ -37,7 +37,7 @@ local open=io.open
 io.open=function(p,mode) return open(p=="data/ca-bundle.crt" and ca or p,mode) end
 
 local zip=read(archive)
-local release={tag_name="v1.1.3",body="Bookshelf: 7.0.x. Bookshelf: 6.0.2.",
+local release={tag_name="v1.1.4",body="Bookshelf: 7.0.x. Bookshelf: 6.0.2.",
     assets={{name="CustomKoCharms.zip",id=20,size=#zip,digest="sha256:"..digest}}}
 loaded.json={decode=function() return release end}
 loaded["ssl.https"]={tcp=function(opts)
@@ -61,11 +61,11 @@ local U=require("ckc_updates")
 local I=require("ckc_install")
 assert(U.compatible("7.0.2") and U.compatible("7.0.10"))
 assert(not U.compatible("7.0.1") and not U.compatible("7.1.0") and not U.compatible("missing"))
-assert(U.selectRelease(release,"1.1.3","7.0.2")~="ok")
+assert(U.selectRelease(release,"1.1.4","7.0.2")~="ok")
 assert(U.selectRelease(release,"1.0.0","7.1.0")~="ok")
 local initial=read(path.."/main.lua")
 local current=type(old)=="string" and old or "1.1.0"
-if current~="1.1.2" then
+if current=="1.1.0" or current=="1.1.1" then
     local original={}
     U.append(original,path,current,shelf,U.compatible(shelf))
     original[3].callback()
@@ -106,7 +106,7 @@ update()
 assert(message:find("verification failed"),message)
 assert(not I.latest(path))
 release.assets[1].digest="sha256:"..digest
-assert(not pcall(I.apply,path,read(unsafe),"1.1.3"))
+assert(not pcall(I.apply,path,read(unsafe),"1.1.4"))
 assert(not pcall(I.apply,path,zip,"1.4.0"))
 local rename=os.rename
 local failed=false
@@ -114,7 +114,7 @@ os.rename=function(from,to)
     if from:match("%.stage$") then failed=true; return nil end
     return rename(from,to)
 end
-local ok,err=pcall(I.apply,path,zip,"1.1.3")
+local ok,err=pcall(I.apply,path,zip,"1.1.4")
 os.rename=rename
 assert(failed and not ok and not I.latest(path),err)
 assert(read(path.."/main.lua")==initial)
@@ -131,8 +131,8 @@ art.refresh(path.."/collections")
 art.refresh(path.."/collections")
 check_art()
 local backup=assert(I.latest(path))
-local previous=read(backup.."/collections/avatar/avatar--02.png")
+local previous=read(backup.."/collections/legends/legends-02--02.png")
 require("ckc_install").apply(path)
-assert(read(path.."/collections/avatar/avatar--02.png")==previous)
+assert(read(path.."/collections/legends/legends-02--02.png")==previous)
 assert(read(path.."/main.lua")==initial)
 assert(read(path.."/collections/custom/own.png")=="mine")

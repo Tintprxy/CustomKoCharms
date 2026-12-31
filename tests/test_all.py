@@ -43,6 +43,32 @@ class Tests(unittest.TestCase):
                 self.assertEqual(art.getpixel((0,0))[3],0)
                 self.assertEqual(art.getpixel((40,128))[3],255)
 
+    def test_silhouettes(self):
+        im=Image.new("RGBA",(400,200))
+        draw=ImageDraw.Draw(im)
+        draw.rectangle((15,20,225,90),"red")
+        draw.rectangle((175,100,385,170),"blue")
+        opts=("--rows","1","--columns","2","--silhouettes")
+        self.assertEqual(self.run_sheet(im,*opts),0)
+        files=sorted(self.tmp.glob("collections/test/*.png"))
+        self.assertEqual(len(files),2)
+        for path,color in zip(files,("R","B")):
+            with Image.open(path) as art:
+                self.assertEqual(art.getchannel(color).getbbox(),art.getchannel("A").getbbox())
+                self.assertEqual(art.getchannel("A").getbbox()[2],252)
+        draw.line((200,80,200,110),"red",5)
+        self.assertNotEqual(self.run_sheet(im,*opts),0)
+
+    def test_stock_revision(self):
+        import hashlib,json
+        previous=json.loads((ROOT/"assets/stock-113.json").read_text())
+        self.assertEqual(len(previous),30)
+        for key,digest in previous.items():
+            image=ROOT/"collections"/key
+            old=subprocess.check_output(["git","show","750e1a8:collections/"+key],cwd=ROOT)
+            self.assertEqual(hashlib.sha256(old).hexdigest(),digest)
+            self.assertEqual(image.read_bytes()==old,key.startswith("avatar/"))
+
     def test_crossing(self):
         im=Image.new("RGBA",(400,200))
         ImageDraw.Draw(im).rectangle((50,50,350,150),"red")
@@ -91,12 +117,15 @@ class Tests(unittest.TestCase):
     def test_update_112(self):
         self.check_update("6.0.2","1.1.2")
 
+    def test_update_113(self):
+        self.check_update("6.0.2","1.1.3")
+
     def check_update(self,shelf,old):
         import hashlib
         path = self.tmp/"plugins"/PLUGIN
         for folder in ("avatar","custom"):
             (path/"collections"/folder).mkdir(parents=True)
-        revision={"1.1.1":"af797d2","1.1.2":"5e9c827"}.get(old,"e30998f")
+        revision={"1.1.1":"af797d2","1.1.2":"5e9c827","1.1.3":"750e1a8"}.get(old,"e30998f")
         for file in (ROOT/PLUGIN).glob("*.lua"):
             if file.name=="ckc_art.lua": continue
             data=subprocess.check_output(["git","show",revision+":"+PLUGIN+"/"+file.name],cwd=ROOT)
@@ -106,7 +135,10 @@ class Tests(unittest.TestCase):
             dest=path/f.relative_to(ROOT)
             dest.parent.mkdir(exist_ok=True)
             dest.write_bytes(subprocess.check_output(["git","show",revision+":"+str(f.relative_to(ROOT))],cwd=ROOT))
-        (path/"collections/avatar/avatar--01.png").write_text("edited")
+        edited={"avatar--01.png","itachi--04.png"}
+        for f in path.glob("collections/*/*.png"):
+            if f.name in edited:
+                f.write_text("edited")
         (path/"collections/custom/own.png").write_text("mine")
         marker = self.tmp/"settings.reader.lua"
         marker.write_text("unchanged")
@@ -143,7 +175,7 @@ class Tests(unittest.TestCase):
         def check_art():
             for f in (ROOT/"collections").glob("*/*.png"):
                 local=path/f.relative_to(ROOT)
-                self.assertEqual(local.read_bytes(), b"edited" if f.name=="avatar--01.png" else f.read_bytes())
+                self.assertEqual(local.read_bytes(), b"edited" if f.name in edited else f.read_bytes())
             self.assertEqual(len(list(path.glob("collections/*/*.png"))),31)
         g.check_art=check_art
         g.attr=attr

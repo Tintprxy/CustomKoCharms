@@ -8,6 +8,8 @@ with ZipFile(root/"CustomKoCharms.zip","w",compression=ZIP_DEFLATED) as z:
     for path in sorted(plugin.glob("*.lua")):
         z.write(path,plugin.name+"/"+path.name)
     old=json.loads((root/"assets/stock-112.json").read_text())
+    previous=json.loads((root/"assets/stock-113.json").read_text())
+    assert previous.keys()==old.keys()
     manifest=[]
     for path in sorted((root/"collections").glob("*/*")):
         if path.suffix.lower() in (".png",".svg"):
@@ -15,8 +17,9 @@ with ZipFile(root/"CustomKoCharms.zip","w",compression=ZIP_DEFLATED) as z:
             target=path
             if key in old:
                 digest=hashlib.sha256(path.read_bytes()).hexdigest()
-                manifest.append(f'    ["{key}"]={{"{old[key]}","{digest}"}},')
-                target=path.with_name("ckc113_"+path.name)
+                prior=",".join(f'["{h}"]=true' for h in sorted({old[key],previous[key]}))
+                manifest.append(f'    ["{key}"]={{prior={{{prior}}},current="{digest}"}},')
+                target=path.with_name("ckc114_"+path.name)
             z.write(path,plugin.name+"/"+target.relative_to(root).as_posix())
     assert len(manifest)==len(old)==30
     z.writestr(plugin.name+"/ckc_stock.lua","return {\n"+"\n".join(manifest)+"\n}\n")

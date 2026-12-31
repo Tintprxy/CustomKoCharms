@@ -88,28 +88,58 @@ def clear_gutters(im, edges, top, bottom):
     return out
 
 
+def silhouettes(im, columns, rows):
+    """Keep connected silhouettes intact even where bounding boxes overlap."""
+    rgba = np.asarray(im)
+    labels, _ = nd.label(rgba[:,:,3] >= 12, np.ones((3,3)))
+    sizes = np.bincount(labels.ravel())
+    cells = [[] for _ in range(rows*columns)]
+    for index, (ys,xs) in enumerate(nd.find_objects(labels),1):
+        if sizes[index] < 15:
+            continue
+        x = (xs.start+xs.stop)*columns//(2*im.width)
+        y = (ys.start+ys.stop)*rows//(2*im.height)
+        cells[y*columns+x].append(index)
+    for i,indices in enumerate(cells):
+        if sum(sizes[k] > im.width*im.height/(columns*rows)*.12 for k in indices)!=1:
+            raise SystemExit(f"Review silhouette separation in cell {i+1}")
+        mask = np.isin(labels,indices)
+        edge = any(side.any() for side in (mask[0],mask[-1],mask[:,0],mask[:,-1]))
+        ys,xs = nd.find_objects(mask, max_label=1)[0]
+        data = rgba[ys,xs].copy()
+        data[~mask[ys,xs]] = 0
+        yield Image.fromarray(data), edge
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sheet", type=Path)
     parser.add_argument("collection")
     parser.add_argument("--columns",type=int,default=5)
     parser.add_argument("--rows",type=int,default=2)
+    parser.add_argument("--silhouettes",action="store_true",help="Use separate connected shapes on transparent sheets")
     parser.add_argument("--accept-edges",action="store_true")
     args = parser.parse_args()
     name = args.collection
     if not name.replace("-","").replace("_","").isalnum() or min(args.rows,args.columns)<1:
         parser.error("Use a simple folder name and positive dimensions")
     im = ImageOps.exif_transpose(Image.open(args.sheet)).convert("RGBA")
-    xs,ys = grid_edges(im,args.columns,0),grid_edges(im,args.rows,1)
-    cuts=[clear_gutters(im,xs,ys[j][1],ys[j+1][0]) for j in range(args.rows)]
+    if args.silhouettes:
+        parts = silhouettes(im,args.columns,args.rows)
+    else:
+        xs,ys = grid_edges(im,args.columns,0),grid_edges(im,args.rows,1)
+        cuts=[clear_gutters(im,xs,ys[j][1],ys[j+1][0]) for j in range(args.rows)]
     preview = Image.new("RGB",(args.columns*220,args.rows*220),"#e8e2d2")
     draw = ImageDraw.Draw(preview)
     flagged, result = [], {}
     for i in range(args.rows*args.columns):
         y,x = divmod(i,args.columns)
-        bounds = cuts[y][x][1],ys[y][1],cuts[y][x+1][0],ys[y+1][0]
         try:
-            art,cut = isolate(im.crop(bounds))
+            if args.silhouettes:
+                art,cut = next(parts)
+            else:
+                bounds = cuts[y][x][1],ys[y][1],cuts[y][x+1][0],ys[y+1][0]
+                art,cut = isolate(im.crop(bounds))
         except ValueError as exc:
             raise SystemExit(f"Cell {i+1}: {exc}")
         art = ImageOps.contain(art,(248,248),Image.Resampling.LANCZOS)

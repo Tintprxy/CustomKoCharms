@@ -29,11 +29,12 @@ function M.refresh(root)
     for id,pair in pairs(manifest) do
         local dir,file=id:match("^([^/]+)/([^/]+)$")
         local base=root.."/"..dir
-        local incoming=base.."/ckc113_"..file
-        if fs.symlinkattributes(base,"mode")=="directory" and digest(incoming)==pair[2] then
+        local incoming=base.."/ckc114_"..file
+        if fs.symlinkattributes(base,"mode")=="directory" and digest(incoming)==pair.current then
             local target=root.."/"..id
             local mode,_,errno=fs.symlinkattributes(target,"mode")
-            if (not mode and errno==2) or digest(target)==pair[1] then
+            local existing=digest(target)
+            if (not mode and errno==2) or (existing~=pair.current and pair.prior[existing]) then
                 -- Same directory, atomic replacement. Never unlink the original first.
                 assert(os.rename(incoming,target))
             elseif mode=="file" then
@@ -46,6 +47,6 @@ end
 
 function M.keepBackup(src,dst,id)
     local pair=manifest[id]
-    return pair and digest(src)==pair[2] and digest(dst)==pair[1]
+    return pair and digest(src)==pair.current and pair.prior[digest(dst)]
 end
 return M

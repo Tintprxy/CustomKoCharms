@@ -1,2 +1,2 @@
 return { name = "customkocharms", fullname = "CustomKoCharms",
-    description = "Custom collections for Bookshelf spine ornaments", version = "1.1.3" }
+    description = "Custom collections for Bookshelf spine ornaments", version = "1.1.4" }

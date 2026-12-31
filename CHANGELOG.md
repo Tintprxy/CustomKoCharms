@@ -1,3 +1,7 @@
+# 1.1.4
+
+Revised all ten Villains and ten Legends with varied reading poses, seating and accessories. Avatar is byte-for-byte unchanged from 1.1.3. Upgrades recognize stock artwork from both previous releases and retain personal edits. Shelf geometry and the network updater are unchanged.
+
 # 1.1.3
 
 Thirty full-body color illustrations with complete seating and accessories. Custom artwork uses the shelf surface instead of inheriting native overhang and lift. Versioned staging and SHA-256 comparisons update unchanged files without overwriting personal edits. Rollback restores the prior stock. Bookshelf version support and HTTPS update code remain unchanged.

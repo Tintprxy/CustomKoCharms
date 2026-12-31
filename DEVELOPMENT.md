@@ -41,4 +41,13 @@ The 1.1.2 source sheets at commit 5e9c827 include portraits with no lower body (
 
 Both supported versions use stand_h minus pl.above minus the rounded lift for standing pieces. The old code painted to pl.h, so an overhang could push the image into the plank. We retain stand_h from place, reverse the standing offset, and account for the post-layout row movement of hanging pieces. Tests run upstream ornamentY and _hangUnder against both checkouts. Book layout, native assets, and hit rectangles remain under Bookshelf control.
 
-The 1.1.2 installer copies the local collections over the ZIP contents. Package names prefixed ckc113_ avoid that collision. scripts/package.py writes ckc_stock.lua with the stock hashes from assets/stock-112.json and the new PNGs. On startup ckc_art.lua verifies incoming bytes and atomically renames each into its canonical path only if absent or identical to old stock. A verified incoming copy is discarded when the existing file differs. Normal startup skips absent staging files. No image conversion runs on the device.
+The 1.1.2 installer copies the local collections over the ZIP contents. Package names prefixed ckc114_ avoid that collision. scripts/package.py writes ckc_stock.lua with the stock hashes from assets/stock-112.json, assets/stock-113.json and the new PNGs. On startup ckc_art.lua verifies incoming bytes and atomically renames each into its canonical path only if absent or identical to old stock. A verified incoming copy is discarded when the existing file differs. Normal startup skips absent staging files. No image conversion runs on the device.
+
+## Regenerate the two 1.1.4 sheets
+
+Adjacent scenes extend into each other's grid cells. Use connected alpha regions to preserve each silhouette. Review the resulting previews before packaging.
+
+```sh
+python scripts/import_spritesheet.py assets/source/villains.png villains --silhouettes
+python scripts/import_spritesheet.py assets/source/legends.png legends --silhouettes
+```
