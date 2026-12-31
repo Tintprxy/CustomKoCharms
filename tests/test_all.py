@@ -1,0 +1,90 @@
+from pathlib import Path
+import tempfile
+import subprocess
+import sys
+import os
+import shutil
+import unittest
+import zipfile
+from PIL import Image, ImageDraw
+from lupa.luajit21 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+BOOK = Path(os.environ.get("BOOKSHELF","/tmp/book")).resolve()
+PLUGIN = "customkocharms.koplugin"
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def run_sheet(self, im, *opts):
+        im.save(self.tmp/"test.png")
+        return subprocess.run([sys.executable,ROOT/"scripts/import_spritesheet.py",
+                               "test.png","test",*opts],cwd=self.tmp).returncode
+
+    def test_grid(self):
+        im = Image.new("RGB",(1000,400),"white")
+        d = ImageDraw.Draw(im)
+        for i in range(10):
+            x,y = i%5*200,i//5*200
+            d.ellipse((x+20,y+20,x+180,y+180),"black")
+            d.rectangle((x+60,y+60,x+140,y+140),"white")
+            d.line((x,y,x,y+199),"gray")
+        d.line((0,200,999,200),"gray")
+        self.assertEqual(self.run_sheet(im),0)
+        files=list(self.tmp.glob("collections/test/*.png"))
+        self.assertEqual(len(files),10)
+        for p in files:
+            with Image.open(p) as art:
+                self.assertEqual(art.getpixel((128,128)),(255,255,255,255))
+                self.assertEqual(art.getpixel((0,0))[3],0)
+                self.assertEqual(art.getpixel((40,128))[3],255)
+
+    def test_crossing(self):
+        im=Image.new("RGBA",(400,200))
+        ImageDraw.Draw(im).rectangle((50,50,350,150),"red")
+        self.assertNotEqual(self.run_sheet(im,"--rows","1","--columns","2"),0)
+        self.assertFalse((self.tmp/"collections").exists())
+
+    def test_lua(self):
+        folder=self.tmp/"plugins"/PLUGIN/"collections"
+        for group,files in (("one",["a--1","a--2"]),("two",["b","c"])):
+            (folder/group).mkdir(parents=True)
+            for f in files:
+                Image.new("RGBA",(40,50),"red").save(folder/group/(f+".png"))
+        (folder/"one/bad.png").write_bytes(b"bad")
+        lua=LuaRuntime()
+        lua.globals().base=str(self.tmp)
+        lua.globals().book=str(BOOK)
+        lua.globals().plugin=str(ROOT/PLUGIN/"main.lua")
+        lua.globals().listdir=lambda p: lua.table_from(os.listdir(p))
+        lua.globals().mode=lambda p,_:"directory" if os.path.isdir(p) else "file"
+        lua.execute((ROOT/"tests/shelf.lua").read_text())
+
+    def test_package(self):
+        target=self.tmp/"plugins"
+        target.mkdir()
+        marker=target/"bookshelf.koplugin"
+        marker.mkdir()
+        with zipfile.ZipFile(ROOT/"CustomKoCharms.zip") as z:
+            self.assertIsNone(z.testzip())
+            self.assertTrue(all(n.startswith(PLUGIN+"/") for n in z.namelist()))
+            z.extractall(target)
+        self.assertTrue((target/PLUGIN/"main.lua").is_file())
+        for name in ("avatar","villains","legends"):
+            paths=list((target/PLUGIN/"collections"/name).glob("*.png"))
+            self.assertEqual(len(paths),10)
+            for path in paths:
+                with Image.open(path) as im:
+                    im.load()
+                    self.assertEqual(im.size,(256,256))
+                    self.assertEqual(im.mode,"RGBA")
+                    self.assertEqual(im.getextrema()[3],(0,255))
+        shutil.rmtree(target/PLUGIN)
+        self.assertEqual(list(target.iterdir()),[marker])
+
+if __name__=="__main__":
+    unittest.main()

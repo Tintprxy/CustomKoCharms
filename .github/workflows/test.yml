@@ -1,0 +1,28 @@
+name: Test and package
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AndyHazz/bookshelf.koplugin
+          ref: 37a57d36053df4714790267d4b641f9a3b0c4195
+          path: upstream
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: |
+          for name in avatar villains legends; do
+            python scripts/import_spritesheet.py "assets/source/$name.png" "$name"
+          done
+          python scripts/package.py
+          BOOKSHELF=upstream python tests/test_all.py -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CustomKoCharms-build
+          path: CustomKoCharms.zip

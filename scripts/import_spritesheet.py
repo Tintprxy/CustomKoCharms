@@ -1,0 +1,118 @@
+"""Extract separated artwork. Ambiguous cuts require explicit review."""
+import argparse
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageOps, ImageDraw
+from scipy import ndimage as nd
+
+NAMES = {
+    "avatar": ["avatar"] * 10,
+    "villains": "majin-vegeta shisui madara itachi shadow majin-vegeta sasuke madara itachi sasuke".split(),
+}
+
+
+def isolate(tile):
+    rgba = np.array(tile)
+    rgb = rgba[:, :, :3].astype(float)
+    alpha = rgba[:, :, 3]
+    rim = np.zeros(alpha.shape, bool)
+    rim[[0, -1]] = True
+    rim[:, [0, -1]] = True
+    # Preserve existing transparency. Only flood matte-like pixels from outside.
+    if np.mean(alpha[rim] < 20) < .1:
+        matte = np.median(rgb[rim], axis=0)
+        distance = np.max(abs(rgb - matte), axis=2)
+        candidate = (distance < 46) | (alpha < 10)
+        outside = nd.binary_propagation(rim & candidate, mask=candidate)
+        coverage = np.clip((distance - 16) / 30, 0, 1)
+        alpha[outside] = np.minimum(alpha[outside], coverage[outside] * 255)
+    labels, count = nd.label(alpha > 25, np.ones((3, 3)))
+    sizes = np.bincount(labels.ravel(), minlength=count+1)
+    keep = sizes >= max(5, alpha.size * .00012)
+    keep[0] = False
+    alpha[~nd.binary_dilation(keep[labels])] = 0
+    art = Image.fromarray(rgba)
+    bounds = art.getbbox()
+    if not bounds:
+        raise ValueError("blank tile")
+    cut = np.any(alpha[rim] > 100)
+    return art.crop(bounds), cut
+
+
+def grid_edges(im, n, axis):
+    # Detect a thin, consistent divider near each nominal seam.
+    data = np.asarray(im).astype(float)
+    if axis:
+        data = data.transpose(1, 0, 2)
+    length = data.shape[1]
+    edges = []
+    for i in range(n+1):
+        x = round(i*length/n)
+        lines = []
+        for j in range(max(0,x-4), min(length,x+5)):
+            strip = data[:, j]
+            median = np.median(strip, axis=0)
+            if median[3]<200 or np.ptp(median[:3])>20:
+                continue
+            if np.mean(np.max(abs(strip-median), axis=1)<12) < .75:
+                continue
+            neighbors = data[:, [max(0,j-4),min(length-1,j+4)], :3]
+            contrast = abs(neighbors.mean(axis=2)-median[:3].mean())
+            if np.mean(contrast.max(axis=1)>16)>.75:
+                lines.append(j)
+        # Keep the strongest contiguous line group nearest the seam.
+        if lines:
+            center = min(lines,key=lambda j:abs(j-x))
+            lines = [j for j in lines if abs(center-j)<=2]
+        edges.append((min(lines),max(lines)+1) if lines else (x,x))
+    return edges
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sheet", type=Path)
+    parser.add_argument("collection")
+    parser.add_argument("--columns",type=int,default=5)
+    parser.add_argument("--rows",type=int,default=2)
+    parser.add_argument("--accept-edges",action="store_true")
+    args = parser.parse_args()
+    name = args.collection
+    if not name.replace("-","").replace("_","").isalnum() or min(args.rows,args.columns)<1:
+        parser.error("Use a simple folder name and positive dimensions")
+    im = ImageOps.exif_transpose(Image.open(args.sheet)).convert("RGBA")
+    xs,ys = grid_edges(im,args.columns,0),grid_edges(im,args.rows,1)
+    preview = Image.new("RGB",(args.columns*192,args.rows*192),"#96ada9")
+    draw = ImageDraw.Draw(preview)
+    flagged, result = [], {}
+    for i in range(args.rows*args.columns):
+        y,x = divmod(i,args.columns)
+        bounds = xs[x][1],ys[y][1],xs[x+1][0],ys[y+1][0]
+        try:
+            art,cut = isolate(im.crop(bounds))
+        except ValueError as exc:
+            raise SystemExit(f"Cell {i+1}: {exc}")
+        art = ImageOps.contain(art,(248,248),Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA",(256,256))
+        canvas.paste(art,((256-art.width)//2,252-art.height))
+        labels = NAMES.get(name,[])
+        stem = labels[i] if i<len(labels) else f"{name}-{i+1:02}"
+        result[f"{stem}--{i+1:02}.png"] = canvas
+        thumb = canvas.resize((192,192),Image.Resampling.LANCZOS)
+        preview.paste(thumb,(192*x,192*y),thumb)
+        if cut:
+            flagged.append(i+1)
+            draw.rectangle((192*x,192*y,192*x+191,192*y+191),outline="red",width=2)
+    Path("previews").mkdir(exist_ok=True)
+    preview.save(f"previews/{name}.png")
+    if flagged:
+        print("Artwork touches a boundary, inspect red cells:",flagged)
+        if not args.accept_edges:
+            raise SystemExit("No assets written. Correct seams or review before --accept-edges")
+    dest = Path("collections")/name
+    dest.mkdir(parents=True,exist_ok=True)
+    for file,canvas in result.items():
+        canvas.save(dest/file)
+
+
+if __name__=="__main__":
+    main()
