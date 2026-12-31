@@ -64,6 +64,43 @@ class Tests(unittest.TestCase):
         lua.globals().mode=lambda p,_:"directory" if os.path.isdir(p) else "file"
         lua.execute((ROOT/"tests/shelf.lua").read_text())
 
+    def test_update(self):
+        import hashlib
+        path = self.tmp/"plugins"/PLUGIN
+        for folder in ("avatar","custom"):
+            (path/"collections"/folder).mkdir(parents=True)
+        (path/"main.lua").write_text("-- old")
+        (path/"_meta.lua").write_text("return {}")
+        (path/"collections/avatar/avatar--01.png").write_text("edited")
+        (path/"collections/custom/own.png").write_text("mine")
+        marker = self.tmp/"settings.reader.lua"
+        marker.write_text("unchanged")
+        archive = ROOT/"CustomKoCharms.zip"
+        unsafe = self.tmp/"bad.zip"
+        with zipfile.ZipFile(archive) as src, zipfile.ZipFile(unsafe,"w") as dst:
+            for name in src.namelist():
+                dst.writestr(name,src.read(name))
+            dst.writestr(PLUGIN+"/../../settings.reader.lua","bad")
+        lua = LuaRuntime()
+        g = lua.globals()
+        g.source = str(ROOT/PLUGIN)
+        g.base = str(Path(os.environ.get("KOREADER_BASE","/tmp/base")).resolve())
+        g.path,g.archive,g.unsafe = map(str,(path,archive,unsafe))
+        g.digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        g.files=lambda p: lua.table_from(os.listdir(p))
+        g.mkdir=lambda p: os.mkdir(p) or True
+        g.purge=shutil.rmtree
+        def attr(p,field):
+            if field=="size":
+                return os.stat(p).st_size
+            if os.path.islink(p):
+                return "link"
+            if os.path.exists(p):
+                return "directory" if os.path.isdir(p) else "file"
+        g.attr=attr
+        lua.execute((ROOT/"tests/update.lua").read_text())
+        self.assertEqual(marker.read_text(),"unchanged")
+
     def test_package(self):
         target=self.tmp/"plugins"
         target.mkdir()

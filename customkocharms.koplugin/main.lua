@@ -2,7 +2,24 @@
 local Plugin = require("ui/widget/container/widgetcontainer"):extend{name="customkocharms"}
 local UI = require("ui/uimanager")
 local fs = require("libs/libkoreader-lfs")
-local root = require("datastorage"):getDataDir() .. "/plugins/customkocharms.koplugin/collections"
+local root
+local Updates=require("ckc_updates")
+local bookshelf="missing"
+local function detect()
+    local loader=require("pluginloader")
+    for _,module in ipairs(loader.enabled_plugins or {}) do
+        if module.name=="bookshelf" then
+            bookshelf=tostring(module.version or "unknown")
+            return Updates.compatible(bookshelf)
+        end
+    end
+    for _,module in ipairs(loader.disabled_plugins or {}) do
+        if module.name=="bookshelf" then
+            bookshelf=tostring(module.version or "unknown").." disabled"
+            return false
+        end
+    end
+end
 local key = "customkocharms_v1"
 local function defaults()
     return {enabled=true, opening=true, turns=true, originals=false, unique=false,
@@ -116,11 +133,15 @@ local function draw(O,w,bb,x,y)
 end
 
 local function install()
-    if installed then return end
+    if installed or not detect() then return end
     local B=require("lib/bookshelf_widget")
     local O=require("lib/bookshelf_ornaments")
     local init,paint,capture,safe=B.init,O.Ornament.paintTo,B._pagePxCapture,B._pageAheadSafe
-    if not (init and paint and capture and safe and O.render and O.parsePngHeader) then return end
+    for _,method in pairs({init=init or false, paint=paint or false,
+        capture=capture or false, safe=safe or false, render=O.render or false,
+        png=O.parsePngHeader or false, svg=O.parseHeader or false}) do
+        if type(method)~="function" then return end
+    end
     scan(O)
     function B:init(...)
         window[1]=self
@@ -147,6 +168,7 @@ local function install()
 end
 
 function Plugin:init()
+    root=self.path.."/collections"
     self.ui.menu:registerToMainMenu(self)
     local ok,err=pcall(install)
     if not ok then require("logger").warn("CustomKoCharms",err) end
@@ -179,7 +201,11 @@ local function collection(g)
 end
 local function menu()
     if not installed then pcall(install) end
-    if not installed then return {{text="Requires Bookshelf 7.0.2",enabled=false}} end
+    if not installed then
+        local items={{text="Requires enabled Bookshelf 7.0.2–7.0.x",enabled=false}}
+        Updates.append(items,Plugin.path,Plugin.version,bookshelf,false)
+        return items
+    end
     local previous=page
     local old=pool
     scan(installed)
@@ -200,6 +226,7 @@ local function menu()
     }
     if #groups==0 then items[#items+1]={text="No collections found",enabled=false} end
     for _,g in ipairs(groups) do items[#items+1]=collection(g) end
+    Updates.append(items,Plugin.path,Plugin.version,bookshelf,true)
     items[#items+1]={text="Restore defaults",callback=function() cfg=defaults(); save() end}
     return items
 end

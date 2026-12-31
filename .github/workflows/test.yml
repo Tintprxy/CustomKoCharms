@@ -1,4 +1,4 @@
-name: Test and package (manual run publishes v1.0.0)
+name: Test and package (manual run publishes v1.1.0)
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -6,13 +6,18 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           repository: AndyHazz/bookshelf.koplugin
           ref: 37a57d36053df4714790267d4b641f9a3b0c4195
           path: upstream
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: koreader/koreader-base
+          ref: b34b9a7903544abb087669b094e86879ec0a4523
+          path: base
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
@@ -21,8 +26,8 @@ jobs:
             python scripts/import_spritesheet.py "assets/source/$name.png" "$name"
           done
           python scripts/package.py
-          BOOKSHELF=upstream python tests/test_all.py -v
-      - uses: actions/upload-artifact@v4
+          KOREADER_BASE=base BOOKSHELF=upstream python tests/test_all.py -v
+      - uses: actions/upload-artifact@v6
         with:
           name: CustomKoCharms-build
           path: CustomKoCharms.zip
@@ -33,16 +38,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: CustomKoCharms-build
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create v1.0.0 CustomKoCharms.zip --target "$GITHUB_SHA" \
-            --title "CustomKoCharms v1.0.0" \
-            --notes "Experimental Kindle Colorsoft build for AndyHazz Bookshelf 7.0.2. Includes 30 AI adaptations of the supplied reference images. Physical testing pending. Exit KOReader, extract CustomKoCharms.zip into koreader/plugins, and keep Bookshelf spine ornaments enabled at a nonzero frequency. Open Tools → More tools → CustomKoCharms. See the [installation and rollback guide](https://github.com/$GH_REPO/blob/v1.0.0/README.md)."
-          gh release download v1.0.0 -p CustomKoCharms.zip -D verify
+          gh release create v1.1.0 CustomKoCharms.zip --target "$GITHUB_SHA" \
+            --title "CustomKoCharms v1.1.0" \
+            --notes "Bookshelf: 7.0.x (minimum 7.0.2). Extract CustomKoCharms.zip into koreader/plugins and restart. Includes all 30 charms, compatibility detection, confirmed in-app updates and rollback. Upgrading from 1.0.0 requires one manual install. Back up edited artwork first. Private GitHub updates require a read-only token. Physical Colorsoft testing pending. [Instructions](https://github.com/$GH_REPO/blob/v1.1.0/README.md)."
+          gh release download v1.1.0 -p CustomKoCharms.zip -D verify
           cmp CustomKoCharms.zip verify/CustomKoCharms.zip
           sha256sum CustomKoCharms.zip

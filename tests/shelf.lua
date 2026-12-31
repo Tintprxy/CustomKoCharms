@@ -1,3 +1,5 @@
+package.path=plugin:match("(.*/)").."?.lua;"..package.path
+package.loaded.pluginloader={enabled_plugins={{name="bookshelf",version="7.0.2"}}}
 package.path=book.."/?.lua;"..package.path
 local loaded=package.loaded
 loaded.logger={warn=print}
@@ -23,6 +25,8 @@ G_reader_settings={
     readSetting=function(_,k) return saved[k] end,
 }
 local P=dofile(plugin)
+P.path=base.."/plugins/customkocharms.koplugin"
+P.version="1.1.0"
 P.ui={menu={registerToMainMenu=function() end}}
 P:init()
 local items={}

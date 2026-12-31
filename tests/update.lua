@@ -1,0 +1,87 @@
+package.path = source.."/?.lua;"..base.."/?.lua;"..package.path
+local ffi=require("ffi")
+ffi.libc="gnu"
+ffi.loadlib=function(name,v)
+    return ffi.load("lib"..name..".so."..(name=="crypto" and "3" or v))
+end
+local loaded=package.loaded
+loaded["libs/libkoreader-lfs"]={
+    attributes=attr,symlinkattributes=attr,mkdir=mkdir,
+    dir=function(p)
+        local entries,n=files(p),0
+        return function() n=n+1; return entries[n] end
+    end,
+}
+loaded["ffi/util"]={purgeDir=purge}
+local function read(p)
+    local f=assert(io.open(p,"rb"))
+    local s=f:read("*a")
+    f:close()
+    return s
+end
+local function widget() return {new=function(_,t) return t end} end
+local message,confirm,requests
+loaded["ui/uimanager"]={show=function(_,item) message=item.text end}
+loaded["ui/widget/infomessage"]=widget()
+loaded["ui/trapper"]={
+    wrap=function(_,f) f() end,
+    confirm=function() return confirm end,
+    dismissableRunInSubprocess=function(_,f) return true,f() end,
+}
+loaded["ui/network/manager"]={runWhenConnected=function(_,f) f() end}
+loaded.ssl={checkhostname=true}
+local zip=read(archive)
+local release={tag_name="v1.1.0",body="Bookshelf: 7.0.x",
+    assets={{name="CustomKoCharms.zip",id=20,size=#zip,digest="sha256:"..digest}}}
+loaded.json={decode=function() return release end}
+loaded["ssl.https"]={request=function(o)
+    requests=requests+1
+    assert(o.verify=="peer" and not o.redirect)
+    if o.url:match("/latest$") then o.sink("{}")
+    elseif o.url:match("/assets/20$") then
+        return 1,302,{location="https://release-assets.githubusercontent.com/foo"}
+    else
+        assert(not o.headers.authorization)
+        o.sink(zip)
+    end
+    return 1,200
+end}
+local U=require("ckc_updates")
+local I=require("ckc_install")
+assert(U.compatible("7.0.2") and U.compatible("7.0.10"))
+assert(not U.compatible("7.0.1") and not U.compatible("7.1.0") and not U.compatible("missing"))
+assert(U.selectRelease(release,"1.1.0","7.0.2")~="ok")
+assert(U.selectRelease(release,"1.0.0","7.1.0")~="ok")
+local items={}
+U.append(items,path,"1.0.0","7.0.2",true)
+local update=items[3].callback
+confirm,requests=false,0
+update()
+assert(requests==1 and not I.latest(path))
+confirm=true
+release.assets[1].digest="sha256:"..string.rep("0",64)
+update()
+assert(message:find("verification failed"),message)
+assert(not I.latest(path))
+release.assets[1].digest="sha256:"..digest
+assert(not pcall(I.apply,path,read(unsafe),"1.1.0"))
+assert(not pcall(I.apply,path,zip,"1.4.0"))
+local rename=os.rename
+local failed=false
+os.rename=function(from,to)
+    if from:match("%.stage$") then failed=true; return nil end
+    return rename(from,to)
+end
+local ok,err=pcall(I.apply,path,zip,"1.1.0")
+os.rename=rename
+assert(failed and not ok and not I.latest(path),err)
+assert(read(path.."/main.lua")=="-- old")
+update()
+assert(I.latest(path),message)
+assert(read(I.latest(path).."/main.lua")=="-- old")
+assert(read(path.."/main.lua")==read(source.."/main.lua"))
+assert(read(path.."/collections/avatar/avatar--01.png")=="edited")
+assert(read(path.."/collections/custom/own.png")=="mine")
+I.apply(path)
+assert(read(path.."/main.lua")=="-- old")
+assert(read(path.."/collections/custom/own.png")=="mine")
