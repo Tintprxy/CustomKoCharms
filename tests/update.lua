@@ -29,17 +29,28 @@ loaded["ui/trapper"]={
     dismissableRunInSubprocess=function(_,f) return true,f() end,
 }
 loaded["ui/network/manager"]={runWhenConnected=function(_,f) f() end}
-loaded.ssl={checkhostname=true}
+loaded.ssl={}
+local logs={}
+loaded.logger={dbg=function() end,info=function(_,msg) logs[#logs+1]=msg end}
+loaded.logger.warn=loaded.logger.info
+local open=io.open
+io.open=function(p,mode) return open(p=="data/ca-bundle.crt" and ca or p,mode) end
+
 local zip=read(archive)
-local release={tag_name="v1.1.1",body="Bookshelf: 7.0.x. Bookshelf: 6.0.2.",
+local release={tag_name="v1.1.2",body="Bookshelf: 7.0.x. Bookshelf: 6.0.2.",
     assets={{name="CustomKoCharms.zip",id=20,size=#zip,digest="sha256:"..digest}}}
 loaded.json={decode=function() return release end}
-loaded["ssl.https"]={request=function(o)
+loaded["ssl.https"]={tcp=function(opts)
+    assert(opts.verify=="peer" and opts.cafile=="data/ca-bundle.crt")
+    return function() error("mock HTTP transport") end
+end}
+local redirect="https://release-assets.githubusercontent.com/foo"
+loaded["socket.http"]={request=function(o)
     requests=requests+1
-    assert(o.verify=="peer" and not o.redirect)
+    assert(o.create and not o.redirect)
     if o.url:match("/latest$") then o.sink("{}")
     elseif o.url:match("/assets/20$") then
-        return 1,302,{location="https://release-assets.githubusercontent.com/foo"}
+        return 1,302,{location=redirect}
     else
         assert(not o.headers.authorization)
         o.sink(zip)
@@ -50,36 +61,52 @@ local U=require("ckc_updates")
 local I=require("ckc_install")
 assert(U.compatible("7.0.2") and U.compatible("7.0.10"))
 assert(not U.compatible("7.0.1") and not U.compatible("7.1.0") and not U.compatible("missing"))
-assert(U.selectRelease(release,"1.1.1","7.0.2")~="ok")
+assert(U.selectRelease(release,"1.1.2","7.0.2")~="ok")
 assert(U.selectRelease(release,"1.0.0","7.1.0")~="ok")
 local initial=read(path.."/main.lua")
-if old and shelf=="6.0.2" then
-    assert(U.selectRelease(release,"1.1.0",shelf)~="ok")
-    loaded.logger={dbg=function() end,info=function() end}
+local current=old=="1.1.1" and old or "1.1.0"
+if old then
+    local original={}
+    U.append(original,path,current,shelf,U.compatible(shelf))
+    original[3].callback()
+    assert(message:find("Secure update unavailable",1,true))
     loaded.sort={natsort_cmp=function() return function(a,b) return a<b end end}
     loaded.datastorage={getPatchesDir=function() return bridge:match("(.+)/") end}
     loaded["libs/libkoreader-lfs"].currentdir=function() return path end
     loaded.pluginloader={createPluginInstance=function() return true,{} end}
     loaded.userpatch=dofile(ko.."/frontend/userpatch.lua")
     loaded.userpatch.applyPatches("2")
-    loaded.pluginloader:createPluginInstance({name="customkocharms",version="1.1.0"})
-    assert(not U.compatible(shelf))
-    assert(U.selectRelease(release,"1.1.0","6.0.1")~="ok")
+    loaded.pluginloader:createPluginInstance({name="customkocharms",version=current})
+    assert(U.recovery112)
 end
-assert(U.selectRelease(release,"1.1.0",shelf)=="ok")
 local items={}
-U.append(items,path,"1.1.0",shelf,U.compatible(shelf))
+U.append(items,path,current,shelf,U.compatible(shelf))
 local update=items[3].callback
 confirm,requests=false,0
 update()
 assert(requests==1 and not I.latest(path))
 confirm=true
+local allowed=redirect
+redirect="https://example.org/?secret=private"
+update()
+assert(message:find("Redirect") and not table.concat(logs):find("secret"))
+redirect=allowed
+local decode=loaded.json.decode
+loaded.json.decode=function() error("malformed") end
+update()
+assert(message:find("invalid JSON") and not I.latest(path))
+loaded.json.decode=decode
+local valid=ca
+ca=ca..".missing"
+update()
+assert(message:find("CA bundle") and not I.latest(path))
+ca=valid
 release.assets[1].digest="sha256:"..string.rep("0",64)
 update()
 assert(message:find("verification failed"),message)
 assert(not I.latest(path))
 release.assets[1].digest="sha256:"..digest
-assert(not pcall(I.apply,path,read(unsafe),"1.1.1"))
+assert(not pcall(I.apply,path,read(unsafe),"1.1.2"))
 assert(not pcall(I.apply,path,zip,"1.4.0"))
 local rename=os.rename
 local failed=false
@@ -87,7 +114,7 @@ os.rename=function(from,to)
     if from:match("%.stage$") then failed=true; return nil end
     return rename(from,to)
 end
-local ok,err=pcall(I.apply,path,zip,"1.1.1")
+local ok,err=pcall(I.apply,path,zip,"1.1.2")
 os.rename=rename
 assert(failed and not ok and not I.latest(path),err)
 assert(read(path.."/main.lua")==initial)

@@ -85,7 +85,10 @@ class Tests(unittest.TestCase):
     def test_update_110_7(self):
         self.check_update("7.0.2",True)
 
-    def test_update_111(self):
+    def test_recovery_111(self):
+        self.check_update("6.0.2","1.1.1")
+
+    def test_update_112(self):
         self.check_update("6.0.2",False)
 
     def check_update(self,shelf,old):
@@ -93,8 +96,9 @@ class Tests(unittest.TestCase):
         path = self.tmp/"plugins"/PLUGIN
         for folder in ("avatar","custom"):
             (path/"collections"/folder).mkdir(parents=True)
+        revision="af797d2" if old=="1.1.1" else "e30998f"
         for file in (ROOT/PLUGIN).glob("*.lua"):
-            data=subprocess.check_output(["git","show","e30998f2e7593e820f416fb7bfb8cecf15edd4c1:"+PLUGIN+"/"+file.name],cwd=ROOT)
+            data=subprocess.check_output(["git","show",revision+":"+PLUGIN+"/"+file.name],cwd=ROOT)
             (path/file.name).write_bytes(data)
         before=(path/"main.lua").read_bytes()
         (path/"collections/avatar/avatar--01.png").write_text("edited")
@@ -111,7 +115,11 @@ class Tests(unittest.TestCase):
         g = lua.globals()
         g.source = str(ROOT/PLUGIN)
         g.old,g.shelf = old,shelf
-        g.bridge = str(ROOT/"migration/2-customkocharms-111.lua")
+        patchdir=self.tmp/"patches"
+        patchdir.mkdir()
+        g.bridge=str(shutil.copy(ROOT/"2-customkocharms-112.lua",patchdir))
+        g.ca=str(self.tmp/"ca")
+        Path(g.ca).write_text("mock")
         g.ko = str(Path(os.environ.get("KOREADER","/tmp/ko")).resolve())
         g.base = str(Path(os.environ.get("KOREADER_BASE","/tmp/base")).resolve())
         g.path,g.archive,g.unsafe = map(str,(path,archive,unsafe))
