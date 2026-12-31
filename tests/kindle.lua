@@ -4,13 +4,28 @@ require("setupkoenv")
 local root,port,ca,scenario=unpack(arg)
 package.path=root.."/customkocharms.koplugin/?.lua;"..package.path
 local loaded=package.loaded
+-- Match Trapper's two isolated workers, pipe serialization and child exit.
+local util=require("ffi/util")
+local buffer=require("string.buffer")
+local ffi=require("ffi")
+local function worker(_,task)
+    local pid,fd=util.runInSubProcess(function(_,out)
+        local status,result=task()
+        util.writeToFD(out,buffer.encode({status,result}),true)
+    end,true)
+    assert(pid,fd)
+    local raw=util.readAllFromFD(fd)
+    local status=ffi.new("int[1]")
+    assert(ffi.C.waitpid(pid,status,0)==pid and status[0]==0,"worker exit "..status[0])
+    return true,unpack(buffer.decode(raw))
+end
 local message
 loaded["ui/uimanager"]={show=function(_,item) message=item.text; print(message) end}
 loaded["ui/widget/infomessage"]={new=function(_,t) return t end}
 loaded["ui/trapper"]={
     wrap=function(_,f) f() end,
     confirm=function() return true end,
-    dismissableRunInSubprocess=function(_,f) return true,f() end,
+    dismissableRunInSubprocess=worker,
 }
 loaded["ui/network/manager"]={runWhenConnected=function(_,f) f() end}
 loaded.logger={info=print,warn=print}
