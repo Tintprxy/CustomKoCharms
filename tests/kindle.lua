@@ -32,7 +32,21 @@ loaded.logger={info=print,warn=print}
 local socket=require("socket")
 local https=require("ssl.https")
 assert(require("ssl").checkhostname==nil)
-if port~="live" then
+if port=="live" and os.getenv("CI_RELEASE_TOKEN") then
+    -- Shared runners can exhaust GitHub's anonymous API quota. This credential
+    -- is CI-only and may never follow the signed asset redirect.
+    local http=require("socket.http")
+    local request=http.request
+    http.request=function(o)
+        if o.url:match("^https://api%.github%.com/repos/Tintprxy/CustomKoCharms/releases/") then
+            assert(o.redirect==false)
+            o.headers.authorization="Bearer "..os.getenv("CI_RELEASE_TOKEN")
+        else
+            assert(not o.headers.authorization)
+        end
+        return request(o)
+    end
+elseif port~="live" then
     -- Only the isolated test transport routes these connections to loopback.
     local tcp=getmetatable(socket.tcp()).__index
     local connect=tcp.connect

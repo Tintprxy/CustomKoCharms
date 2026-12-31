@@ -59,6 +59,8 @@ jobs:
       - name: Check valid TLS, wrong host and untrusted chain
         run: python3 tests/kindle.py kindle/koreader
       - name: Verify public GitHub release via Kindle LuaSec and LibreSSL
+        env:
+          CI_RELEASE_TOKEN: ${{ github.token }}
         run: |
           cd kindle/koreader
           timeout 120 qemu-arm -L /usr/arm-linux-gnueabihf -E LD_LIBRARY_PATH=./libs ./luajit "$GITHUB_WORKSPACE/tests/kindle.lua" "$GITHUB_WORKSPACE" live
