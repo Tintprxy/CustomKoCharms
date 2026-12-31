@@ -1,4 +1,4 @@
-name: Test and package (manual run publishes v1.1.0)
+name: Test and package (manual run publishes v1.1.1)
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -7,6 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v5
+        with:
+          repository: AndyHazz/bookshelf.koplugin
+          ref: 5f726c253c5cb4d5a2a2137af52731562e1cb9b7
+          path: upstream6
+      - uses: actions/checkout@v5
+        with:
+          repository: koreader/koreader
+          ref: 924d001730797e0d844b86837862d4ec5680b9e5
+          sparse-checkout: frontend
+          path: ko
       - uses: actions/checkout@v5
         with:
           repository: AndyHazz/bookshelf.koplugin
@@ -22,15 +35,17 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - run: |
-          for name in avatar villains legends; do
-            python scripts/import_spritesheet.py "assets/source/$name.png" "$name"
-          done
           python scripts/package.py
-          KOREADER_BASE=base BOOKSHELF=upstream python tests/test_all.py -v
+          KOREADER=ko KOREADER_BASE=base BOOKSHELF6=upstream6 BOOKSHELF=upstream python tests/test_all.py -v
+          cp migration/2-customkocharms-111.lua .
+          sha256sum CustomKoCharms.zip 2-customkocharms-111.lua > SHA256SUMS
       - uses: actions/upload-artifact@v6
         with:
           name: CustomKoCharms-build
-          path: CustomKoCharms.zip
+          path: |
+            CustomKoCharms.zip
+            2-customkocharms-111.lua
+            SHA256SUMS
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: test
@@ -45,9 +60,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create v1.1.0 CustomKoCharms.zip --target "$GITHUB_SHA" \
-            --title "CustomKoCharms v1.1.0" \
-            --notes "Bookshelf: 7.0.x (minimum 7.0.2). Extract CustomKoCharms.zip into koreader/plugins and restart. Includes all 30 charms, compatibility detection, confirmed in-app updates and rollback. Upgrading from 1.0.0 requires one manual install. Back up edited artwork first. Private GitHub updates require a read-only token. Physical Colorsoft testing pending. [Instructions](https://github.com/$GH_REPO/blob/v1.1.0/README.md)."
-          gh release download v1.1.0 -p CustomKoCharms.zip -D verify
-          cmp CustomKoCharms.zip verify/CustomKoCharms.zip
-          sha256sum CustomKoCharms.zip
+          sha256sum -c SHA256SUMS
+          gh release create v1.1.1 CustomKoCharms.zip 2-customkocharms-111.lua SHA256SUMS --target "$GITHUB_SHA" --latest \
+            --title "CustomKoCharms v1.1.1" \
+            --notes "Bookshelf: 7.0.x (minimum 7.0.2). Bookshelf: 6.0.2. Existing v1.1.0 users on 6.0.2 need the one-time 2-customkocharms-111.lua helper in koreader/patches before using Check for updates. Restart, confirm Install and restart again. No plugin reinstallation or GitHub token required. Physical Colorsoft testing pending. [Instructions](https://github.com/$GH_REPO/blob/v1.1.1/README.md)."
+          gh release download v1.1.1 -D verify
+          cmp SHA256SUMS verify/SHA256SUMS
+          cd verify
+          sha256sum -c SHA256SUMS

@@ -1,4 +1,4 @@
-package.path = source.."/?.lua;"..base.."/?.lua;"..package.path
+package.path = (old and path or source).."/?.lua;"..base.."/?.lua;"..package.path
 local ffi=require("ffi")
 ffi.libc="gnu"
 ffi.loadlib=function(name,v)
@@ -31,7 +31,7 @@ loaded["ui/trapper"]={
 loaded["ui/network/manager"]={runWhenConnected=function(_,f) f() end}
 loaded.ssl={checkhostname=true}
 local zip=read(archive)
-local release={tag_name="v1.1.0",body="Bookshelf: 7.0.x",
+local release={tag_name="v1.1.1",body="Bookshelf: 7.0.x. Bookshelf: 6.0.2.",
     assets={{name="CustomKoCharms.zip",id=20,size=#zip,digest="sha256:"..digest}}}
 loaded.json={decode=function() return release end}
 loaded["ssl.https"]={request=function(o)
@@ -50,10 +50,25 @@ local U=require("ckc_updates")
 local I=require("ckc_install")
 assert(U.compatible("7.0.2") and U.compatible("7.0.10"))
 assert(not U.compatible("7.0.1") and not U.compatible("7.1.0") and not U.compatible("missing"))
-assert(U.selectRelease(release,"1.1.0","7.0.2")~="ok")
+assert(U.selectRelease(release,"1.1.1","7.0.2")~="ok")
 assert(U.selectRelease(release,"1.0.0","7.1.0")~="ok")
+local initial=read(path.."/main.lua")
+if old and shelf=="6.0.2" then
+    assert(U.selectRelease(release,"1.1.0",shelf)~="ok")
+    loaded.logger={dbg=function() end,info=function() end}
+    loaded.sort={natsort_cmp=function() return function(a,b) return a<b end end}
+    loaded.datastorage={getPatchesDir=function() return bridge:match("(.+)/") end}
+    loaded["libs/libkoreader-lfs"].currentdir=function() return path end
+    loaded.pluginloader={createPluginInstance=function() return true,{} end}
+    loaded.userpatch=dofile(ko.."/frontend/userpatch.lua")
+    loaded.userpatch.applyPatches("2")
+    loaded.pluginloader:createPluginInstance({name="customkocharms",version="1.1.0"})
+    assert(not U.compatible(shelf))
+    assert(U.selectRelease(release,"1.1.0","6.0.1")~="ok")
+end
+assert(U.selectRelease(release,"1.1.0",shelf)=="ok")
 local items={}
-U.append(items,path,"1.0.0","7.0.2",true)
+U.append(items,path,"1.1.0",shelf,U.compatible(shelf))
 local update=items[3].callback
 confirm,requests=false,0
 update()
@@ -64,7 +79,7 @@ update()
 assert(message:find("verification failed"),message)
 assert(not I.latest(path))
 release.assets[1].digest="sha256:"..digest
-assert(not pcall(I.apply,path,read(unsafe),"1.1.0"))
+assert(not pcall(I.apply,path,read(unsafe),"1.1.1"))
 assert(not pcall(I.apply,path,zip,"1.4.0"))
 local rename=os.rename
 local failed=false
@@ -72,16 +87,16 @@ os.rename=function(from,to)
     if from:match("%.stage$") then failed=true; return nil end
     return rename(from,to)
 end
-local ok,err=pcall(I.apply,path,zip,"1.1.0")
+local ok,err=pcall(I.apply,path,zip,"1.1.1")
 os.rename=rename
 assert(failed and not ok and not I.latest(path),err)
-assert(read(path.."/main.lua")=="-- old")
+assert(read(path.."/main.lua")==initial)
 update()
 assert(I.latest(path),message)
-assert(read(I.latest(path).."/main.lua")=="-- old")
+assert(read(I.latest(path).."/main.lua")==initial)
 assert(read(path.."/main.lua")==read(source.."/main.lua"))
 assert(read(path.."/collections/avatar/avatar--01.png")=="edited")
 assert(read(path.."/collections/custom/own.png")=="mine")
 I.apply(path)
-assert(read(path.."/main.lua")=="-- old")
+assert(read(path.."/main.lua")==initial)
 assert(read(path.."/collections/custom/own.png")=="mine")

@@ -5,7 +5,7 @@ local M={}
 local api="https://api.github.com/repos/Tintprxy/CustomKoCharms/releases"
 local filename="CustomKoCharms.zip"
 local limit=12*1024*1024
-local token, pending
+local pending
 
 local function info(text)
     UI:show(require("ui/widget/infomessage"):new{text=text})
@@ -18,7 +18,7 @@ end
 
 function M.compatible(v)
     local n=version(v)
-    return n and n>=version("7.0.2") and n<version("7.1.0")
+    return v=="6.0.2" or (n and n>=version("7.0.2") and n<version("7.1.0"))
 end
 
 -- Use KOReader's hostname-verifying LuaSec and force CA validation.
@@ -28,7 +28,6 @@ local function get(url,asset)
     local https=require("ssl.https")
     local headers={["user-agent"]="CustomKoCharms",accept=asset and
         "application/octet-stream" or "application/vnd.github+json"}
-    if token then headers.authorization="Bearer "..token end
     for i=1,2 do
         local chunks,n={},0
         local ok,status,h=https.request{
@@ -67,8 +66,8 @@ function M.selectRelease(r,current,bookshelf)
     local v=version(r.tag_name)
     if not v or r.draft or r.prerelease then return "Invalid stable release." end
     if v<=assert(version(current)) then return "CustomKoCharms is up to date." end
-    local family=(r.body or ""):match("Bookshelf: (%d+%.%d+%.x)")
-    if not M.compatible(bookshelf) or family~="7.0.x" then
+    local marker=bookshelf=="6.0.2" and "Bookshelf: 6.0.2" or "Bookshelf: 7.0.x"
+    if not M.compatible(bookshelf) or not (r.body or ""):find(marker,1,true) then
         return "No compatible update for Bookshelf "..tostring(bookshelf).."."
     end
     for _,a in ipairs(r.assets or {}) do
@@ -94,26 +93,6 @@ local function apply(path,bytes,v)
     info("Restart KOReader to finish. Backup saved at "..result)
 end
 
-local function askToken(retry)
-    local dialog
-    dialog=require("ui/widget/inputdialog"):new{
-        title="Private GitHub release",text_type="password",
-        input_hint="Read-only GitHub token (this session)",
-        buttons={{
-            {text="Cancel",callback=function() UI:close(dialog) end},
-            {text="Check",callback=function()
-                local value=dialog:getInputText()
-                UI:close(dialog)
-                if not value:match("^[%w_]+$") then return info("Invalid token format.") end
-                token=value
-                retry()
-            end},
-        }},
-    }
-    UI:show(dialog)
-    dialog:onShowKeyboard()
-end
-
 local function run(task,label)
     local trap=require("ui/trapper")
     local done,status,value=trap:dismissableRunInSubprocess(function()
@@ -136,13 +115,7 @@ local function check(path,current,bookshelf)
                 return M.selectRelease(require("json").decode(json),current,bookshelf)
             end,"Checking GitHub Releases…")
             if status=="cancel" then return end
-            if status=="auth" then
-                if token then
-                    token=nil
-                    return info("Release unavailable. Check token access and try again.")
-                end
-                return askToken(function() check(path,current,bookshelf) end)
-            end
+            if status=="auth" then return info("Public release unavailable on GitHub.") end
             if status~="ok" then return info(status) end
             if not trap:confirm("Download and install CustomKoCharms "..release.name..
                 "? A backup will be kept. Restart required.","Cancel","Install") then return end

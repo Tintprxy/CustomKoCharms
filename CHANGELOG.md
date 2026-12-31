@@ -1,3 +1,7 @@
+# 1.1.1
+
+Adds Bookshelf 6.0.2 support and retains 7.0.2–7.0.x. The 6.0.2 renderer leaves page caching and focus handling alone. The updater remains accessible on unsupported versions. Public updates require no GitHub token. Includes a separate one-time upgrade helper for 1.1.0 on Bookshelf 6.0.2. All 30 PNGs and the settings key are unchanged.
+
 # 1.1.0
 
 Single-folder ZIP, Bookshelf version detection and menu status, confirmed GitHub updates, checksum verification, automatic backup, preservation of local artwork and manual rollback. Physical Colorsoft testing pending.

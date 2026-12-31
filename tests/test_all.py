@@ -49,7 +49,16 @@ class Tests(unittest.TestCase):
         self.assertNotEqual(self.run_sheet(im,"--rows","1","--columns","2"),0)
         self.assertFalse((self.tmp/"collections").exists())
 
-    def test_lua(self):
+    def test_bookshelf6(self):
+        self.check_shelf(Path(os.environ.get("BOOKSHELF6","/tmp/book6")).resolve(),"6.0.2")
+
+    def test_bookshelf7(self):
+        self.check_shelf(BOOK,"7.0.2")
+
+    def test_inactive(self):
+        self.check_shelf(BOOK,"unsupported")
+
+    def check_shelf(self,book,version):
         folder=self.tmp/"plugins"/PLUGIN/"collections"
         for group,files in (("one",["a--1","a--2"]),("two",["b","c"])):
             (folder/group).mkdir(parents=True)
@@ -58,19 +67,36 @@ class Tests(unittest.TestCase):
         (folder/"one/bad.png").write_bytes(b"bad")
         lua=LuaRuntime()
         lua.globals().base=str(self.tmp)
-        lua.globals().book=str(BOOK)
+        lua.globals().book=str(book)
+        lua.globals().version=version
+        if version!="unsupported":
+            self.assertIn('version = "'+version+'"',(book/"_meta.lua").read_text())
+            code=(book/"lib/bookshelf_widget.lua").read_text()
+            for method in ("_pagePxCapture","_pageAheadSafe"):
+                self.assertEqual("function BookshelfWidget:"+method in code,version=="7.0.2")
         lua.globals().plugin=str(ROOT/PLUGIN/"main.lua")
         lua.globals().listdir=lambda p: lua.table_from(os.listdir(p))
         lua.globals().mode=lambda p,_:"directory" if os.path.isdir(p) else "file"
         lua.execute((ROOT/"tests/shelf.lua").read_text())
 
-    def test_update(self):
+    def test_update_110_6(self):
+        self.check_update("6.0.2",True)
+
+    def test_update_110_7(self):
+        self.check_update("7.0.2",True)
+
+    def test_update_111(self):
+        self.check_update("6.0.2",False)
+
+    def check_update(self,shelf,old):
         import hashlib
         path = self.tmp/"plugins"/PLUGIN
         for folder in ("avatar","custom"):
             (path/"collections"/folder).mkdir(parents=True)
-        (path/"main.lua").write_text("-- old")
-        (path/"_meta.lua").write_text("return {}")
+        for file in (ROOT/PLUGIN).glob("*.lua"):
+            data=subprocess.check_output(["git","show","e30998f2e7593e820f416fb7bfb8cecf15edd4c1:"+PLUGIN+"/"+file.name],cwd=ROOT)
+            (path/file.name).write_bytes(data)
+        before=(path/"main.lua").read_bytes()
         (path/"collections/avatar/avatar--01.png").write_text("edited")
         (path/"collections/custom/own.png").write_text("mine")
         marker = self.tmp/"settings.reader.lua"
@@ -84,6 +110,9 @@ class Tests(unittest.TestCase):
         lua = LuaRuntime()
         g = lua.globals()
         g.source = str(ROOT/PLUGIN)
+        g.old,g.shelf = old,shelf
+        g.bridge = str(ROOT/"migration/2-customkocharms-111.lua")
+        g.ko = str(Path(os.environ.get("KOREADER","/tmp/ko")).resolve())
         g.base = str(Path(os.environ.get("KOREADER_BASE","/tmp/base")).resolve())
         g.path,g.archive,g.unsafe = map(str,(path,archive,unsafe))
         g.digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -100,6 +129,8 @@ class Tests(unittest.TestCase):
         g.attr=attr
         lua.execute((ROOT/"tests/update.lua").read_text())
         self.assertEqual(marker.read_text(),"unchanged")
+        self.assertEqual((path/"main.lua").read_bytes(),before)
+        self.assertEqual(len(list(path.parent.glob("*.backup-*"))),2)
 
     def test_package(self):
         target=self.tmp/"plugins"

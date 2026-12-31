@@ -95,7 +95,7 @@ local function deal(token)
     return page
 end
 
-local function draw(O,w,bb,x,y)
+local function draw(O,w,bb,x,y,focus)
     local shelf=window[1]
     local p = w.placement
     local state = deal(tostring(shelf.chip).."/"..tostring(shelf.page))
@@ -128,28 +128,14 @@ local function draw(O,w,bb,x,y)
     local skip=math.max(0,crop-top)
     bb:alphablitFrom(img,x+math.floor((p.w-width)/2),y+math.max(0,top-crop),
                      0,skip,width,height-skip)
-    if w.key_focus and w.key_focus(w) then O.paintKeyRing(bb,x,y,p) end
+    if focus and w.key_focus and w.key_focus(w) then O.paintKeyRing(bb,x,y,p) end
     return true
 end
 
-local function install()
-    if installed or not detect() then return end
-    local B=require("lib/bookshelf_widget")
-    local O=require("lib/bookshelf_ornaments")
-    local init,paint,capture,safe=B.init,O.Ornament.paintTo,B._pagePxCapture,B._pageAheadSafe
-    for _,method in pairs({init=init or false, paint=paint or false,
-        capture=capture or false, safe=safe or false, render=O.render or false,
-        png=O.parsePngHeader or false, svg=O.parseHeader or false}) do
-        if type(method)~="function" then return end
-    end
-    scan(O)
-    function B:init(...)
-        window[1]=self
-        page=nil
-        if cfg.opening then serial=advance((serial+os.time())%2147483646+1) end
-        return init(self,...)
-    end
-    -- A cached bitmap bypasses ornament painting entirely. Keep row and image caches.
+-- 6.0.2 paints each ornament directly. Only 7.x can reuse an entire
+-- page bitmap and skip the paint hook during a page turn.
+local function adapt7(B)
+    local capture,safe=B._pagePxCapture,B._pageAheadSafe
     function B:_pagePxCapture(...)
         if not active() then return capture(self,...) end
     end
@@ -157,9 +143,31 @@ local function install()
         if active() then return false end
         return safe(self,...)
     end
+end
+
+local function install()
+    if installed or not detect() then return end
+    local B=require("lib/bookshelf_widget")
+    local O=require("lib/bookshelf_ornaments")
+    local init,paint=B.init,O.Ornament.paintTo
+    local legacy=bookshelf=="6.0.2"
+    if type(init)~="function" or type(paint)~="function" then return end
+    for _,key in ipairs({"render","place","sizeFor","paintPlacement","parsePngHeader","parseHeader"}) do
+        if type(O[key])~="function" then return end
+    end
+    if not legacy and (type(B._pagePxCapture)~="function" or
+        type(B._pageAheadSafe)~="function" or type(O.paintKeyRing)~="function") then return end
+    scan(O)
+    function B:init(...)
+        window[1]=self
+        page=nil
+        if cfg.opening then serial=advance((serial+os.time())%2147483646+1) end
+        return init(self,...)
+    end
+    if not legacy then adapt7(B) end
     function O.Ornament:paintTo(bb,x,y)
         if active() and window[1] then
-            local ok,done=pcall(draw,O,self,bb,x,y)
+            local ok,done=pcall(draw,O,self,bb,x,y,not legacy)
             if ok and done then return end
         end
         return paint(self,bb,x,y)
@@ -202,7 +210,7 @@ end
 local function menu()
     if not installed then pcall(install) end
     if not installed then
-        local items={{text="Requires enabled Bookshelf 7.0.2–7.0.x",enabled=false}}
+        local items={{text="Requires Bookshelf 6.0.2 or 7.0.2–7.0.x",enabled=false}}
         Updates.append(items,Plugin.path,Plugin.version,bookshelf,false)
         return items
     end
