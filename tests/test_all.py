@@ -76,7 +76,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual("function BookshelfWidget:"+method in code,version=="7.0.2")
         lua.globals().plugin=str(ROOT/PLUGIN/"main.lua")
         lua.globals().listdir=lambda p: lua.table_from(os.listdir(p))
-        lua.globals().mode=lambda p,_:"directory" if os.path.isdir(p) else "file"
+        lua.globals().mode=lambda p,_:"directory" if os.path.isdir(p) else ("file" if os.path.isfile(p) else None)
         lua.execute((ROOT/"tests/shelf.lua").read_text())
 
     def test_update_110_6(self):
@@ -89,18 +89,23 @@ class Tests(unittest.TestCase):
         self.check_update("6.0.2","1.1.1")
 
     def test_update_112(self):
-        self.check_update("6.0.2",False)
+        self.check_update("6.0.2","1.1.2")
 
     def check_update(self,shelf,old):
         import hashlib
         path = self.tmp/"plugins"/PLUGIN
         for folder in ("avatar","custom"):
             (path/"collections"/folder).mkdir(parents=True)
-        revision="af797d2" if old=="1.1.1" else "e30998f"
+        revision={"1.1.1":"af797d2","1.1.2":"5e9c827"}.get(old,"e30998f")
         for file in (ROOT/PLUGIN).glob("*.lua"):
+            if file.name=="ckc_art.lua": continue
             data=subprocess.check_output(["git","show",revision+":"+PLUGIN+"/"+file.name],cwd=ROOT)
             (path/file.name).write_bytes(data)
         before=(path/"main.lua").read_bytes()
+        for f in sorted((ROOT/"collections").glob("*/*.png")):
+            dest=path/f.relative_to(ROOT)
+            dest.parent.mkdir(exist_ok=True)
+            dest.write_bytes(subprocess.check_output(["git","show",revision+":"+str(f.relative_to(ROOT))],cwd=ROOT))
         (path/"collections/avatar/avatar--01.png").write_text("edited")
         (path/"collections/custom/own.png").write_text("mine")
         marker = self.tmp/"settings.reader.lua"
@@ -111,7 +116,7 @@ class Tests(unittest.TestCase):
             for name in src.namelist():
                 dst.writestr(name,src.read(name))
             dst.writestr(PLUGIN+"/../../settings.reader.lua","bad")
-        lua = LuaRuntime()
+        lua = LuaRuntime(unpack_returned_tuples=True)
         g = lua.globals()
         g.source = str(ROOT/PLUGIN)
         g.old,g.shelf = old,shelf
@@ -134,6 +139,13 @@ class Tests(unittest.TestCase):
                 return "link"
             if os.path.exists(p):
                 return "directory" if os.path.isdir(p) else "file"
+            return None,"missing",2
+        def check_art():
+            for f in (ROOT/"collections").glob("*/*.png"):
+                local=path/f.relative_to(ROOT)
+                self.assertEqual(local.read_bytes(), b"edited" if f.name=="avatar--01.png" else f.read_bytes())
+            self.assertEqual(len(list(path.glob("collections/*/*.png"))),31)
+        g.check_art=check_art
         g.attr=attr
         lua.execute((ROOT/"tests/update.lua").read_text())
         self.assertEqual(marker.read_text(),"unchanged")
@@ -159,6 +171,11 @@ class Tests(unittest.TestCase):
                     self.assertEqual(im.size,(256,256))
                     self.assertEqual(im.mode,"RGBA")
                     self.assertEqual(im.getextrema()[3],(0,255))
+                    alpha=im.getchannel("A")
+                    l,t,r,b=alpha.getbbox()
+                    self.assertEqual(b,254)
+                    self.assertTrue(l>=4 and r<=252 and t>=4)
+                    self.assertIn(alpha.point(lambda a:255 if a>100 else 0).getbbox()[3],(253,254))
         shutil.rmtree(target/PLUGIN)
         self.assertEqual(list(target.iterdir()),[marker])
 

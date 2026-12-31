@@ -119,15 +119,27 @@ local function draw(O,w,bb,x,y,focus)
     if e and e.path==p.entry.path then return false end
     w.dimen.x,w.dimen.y=x,y
     if not e then return true end
-    local width=math.max(1,math.min(p.w,math.floor(p.h*e.aspect)))
-    local height=math.max(1,math.min(p.h,math.floor(width/e.aspect)))
+    -- A native picture may overhang or be deliberately raised. Its bottom
+    -- is not necessarily the plank. Use the native standing height and lift.
+    local stand=p.ckc_stand
+    local surface=w.ckc_surface or p.above or p.h
+    if stand and p.anchor~="top" then
+        surface=surface+math.floor((p.offset or 0)*stand+0.5)
+    end
+    local available=stand and math.max(1,math.floor(stand*O.HEIGHT_FRAC)) or p.h
+    local width=math.max(1,math.min(p.w,math.floor(available*e.aspect)))
+    local height=math.max(1,math.min(available,math.floor(width/e.aspect)))
+    local top=surface-height
+    -- A native image can be split between rows. Intersect the custom
+    -- image with each slice so no residual feet appear in the next row.
+    local crop=p.crop and p.crop.y or 0
+    local start=p.crop and math.max(top,crop) or top
+    local bottom=p.crop and math.min(surface,crop+p.crop.h) or surface
+    if bottom<=start then return true end
     local img=O.render(e,width,height,w.night,false)
     if not img then return false end
-    local top=p.h-height
-    local crop=p.crop and p.crop.y or 0
-    local skip=math.max(0,crop-top)
-    bb:alphablitFrom(img,x+math.floor((p.w-width)/2),y+math.max(0,top-crop),
-                     0,skip,width,height-skip)
+    bb:alphablitFrom(img,x+math.floor((p.w-width)/2),y+start-crop,
+                     0,start-top,width,bottom-start)
     if focus and w.key_focus and w.key_focus(w) then O.paintKeyRing(bb,x,y,p) end
     return true
 end
@@ -142,6 +154,39 @@ local function adapt7(B)
     function B:_pageAheadSafe(...)
         if active() then return false end
         return safe(self,...)
+    end
+end
+
+-- Retain native geometry for painting without changing layout or hit areas.
+local function observePlacement(B,O)
+    local place=O.place
+    function O.place(entry,cap,stand,...)
+        local pl=place(entry,cap,stand,...)
+        if pl then pl.ckc_stand=stand end
+        return pl
+    end
+    local hang=B._hangUnder
+    if type(hang)~="function" then return end
+    function B:_hangUnder(rows,pitch,...)
+        -- Bookshelf clears _orn_list while moving hanging widgets.
+        local hanging={}
+        for r,row in ipairs(rows) do
+            for _,n in ipairs(row._orn_list or {}) do
+                local w=n.w
+                if w and w.placement and w.placement.anchor=="top" then
+                    hanging[w]=r>1 and pitch or 0
+                end
+            end
+        end
+        local result=hang(self,rows,pitch,...)
+        for w,moved in pairs(hanging) do
+            local pl=w.placement
+            if pl and pl.ckc_stand and w.overlap_offset then
+                w.ckc_surface=pl.ckc_stand+moved-w.overlap_offset[2]
+                    +(pl.crop and pl.crop.y or 0)
+            end
+        end
+        return result
     end
 end
 
@@ -164,6 +209,7 @@ local function install()
         if cfg.opening then serial=advance((serial+os.time())%2147483646+1) end
         return init(self,...)
     end
+    observePlacement(B,O)
     if not legacy then adapt7(B) end
     function O.Ornament:paintTo(bb,x,y)
         if active() and window[1] then
@@ -177,6 +223,10 @@ end
 
 function Plugin:init()
     root=self.path.."/collections"
+    if package.loaded.ckc_stock or fs.attributes(self.path.."/ckc_stock.lua","mode")=="file" then
+        local ok,err=pcall(function() require("ckc_art").refresh(root) end)
+        if not ok then require("logger").warn("CustomKoCharms artwork refresh",err) end
+    end
     self.ui.menu:registerToMainMenu(self)
     local ok,err=pcall(install)
     if not ok then require("logger").warn("CustomKoCharms",err) end

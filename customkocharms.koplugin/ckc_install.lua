@@ -20,17 +20,18 @@ local function write(path, bytes)
     assert(fs.attributes(path,"size") == #bytes)
 end
 
-local function copyTree(src, dst, replace)
+local function copyTree(src, dst, replace, rollback, prefix)
     assert(mode(src) == "directory")
     directory(dst)
     for name in fs.dir(src) do
         if name ~= "." and name ~= ".." then
             local a,b = src.."/"..name, dst.."/"..name
             if mode(a) == "directory" then
-                copyTree(a,b,replace)
+                copyTree(a,b,replace,rollback,(prefix or "")..name.."/")
             else
                 assert(mode(a) == "file")
-                if replace or not mode(b) then
+                local stock=rollback and rollback.keepBackup(a,b,(prefix or "")..name)
+                if not stock and (replace or not mode(b)) then
                     if mode(b) then
                         assert(mode(b) == "file")
                         assert(os.remove(b)) -- staging only
@@ -123,9 +124,9 @@ function M.apply(path, data, version)
         else
             copyTree(assert(previous),stage,false)
         end
-        -- The device wins all collection conflicts, including edited stock art.
+        -- Preserve edits. On rollback restore superseded stock from the backup.
         if mode(path.."/collections") then
-            copyTree(path.."/collections",stage.."/collections",true)
+            copyTree(path.."/collections",stage.."/collections",true,not data and package.loaded.ckc_art)
         end
         for _,name in ipairs({"main.lua","_meta.lua"}) do
             assert(mode(stage.."/"..name)=="file" and loadfile(stage.."/"..name))

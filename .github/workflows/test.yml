@@ -1,4 +1,4 @@
-name: Test and package (manual run publishes v1.1.2)
+name: Test and package (manual run publishes v1.1.3)
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -37,13 +37,16 @@ jobs:
       - run: |
           python scripts/package.py
           KOREADER=ko KOREADER_BASE=base BOOKSHELF6=upstream6 BOOKSHELF=upstream python tests/test_all.py -v
-          sha256sum CustomKoCharms.zip 2-customkocharms-112.lua > SHA256SUMS
+          cp previews/*.png .
+          sha256sum CustomKoCharms.zip avatar.png legends.png villains.png > SHA256SUMS
       - uses: actions/upload-artifact@v6
         with:
           name: CustomKoCharms-build
           path: |
             CustomKoCharms.zip
-            2-customkocharms-112.lua
+            avatar.png
+            legends.png
+            villains.png
             SHA256SUMS
   kindle:
     runs-on: ubuntu-24.04
@@ -79,10 +82,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create v1.1.2 CustomKoCharms.zip 2-customkocharms-112.lua SHA256SUMS --target "$GITHUB_SHA" --latest \
-            --title "CustomKoCharms v1.1.2" \
-            --notes "Bookshelf: 7.0.x (minimum 7.0.2). Bookshelf: 6.0.2. Fixes verified HTTPS updates on KOReader 2026.07.1. If your old updater reports Secure update unavailable, save 2-customkocharms-112.lua in koreader/patches, restart, and choose Check for updates. Confirm Install and restart again. The helper becomes inactive after the upgrade. [Instructions](https://github.com/$GH_REPO/blob/v1.1.2/README.md)."
-          gh release download v1.1.2 -D verify
+          gh release create v1.1.3 CustomKoCharms.zip avatar.png legends.png villains.png SHA256SUMS --target "$GITHUB_SHA" --latest \
+            --title "CustomKoCharms v1.1.3" \
+            --notes "Bookshelf: 7.0.x (minimum 7.0.2). Bookshelf: 6.0.2. All 30 charms have new full-body artwork and shelf alignment. In 1.1.2 choose Check for updates, Install, then restart KOReader. The first launch refreshes unchanged bundled PNGs while preserving edited images, custom collections and selections. The three PNG previews illustrate scale. Physical Colorsoft validation pending. [Instructions](https://github.com/$GH_REPO/blob/v1.1.3/README.md)."
+          gh release download v1.1.3 -D verify
           cmp SHA256SUMS verify/SHA256SUMS
           cd verify
           sha256sum -c SHA256SUMS

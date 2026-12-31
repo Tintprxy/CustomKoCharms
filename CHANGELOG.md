@@ -1,3 +1,7 @@
+# 1.1.3
+
+Thirty full-body color illustrations with complete seating and accessories. Custom artwork uses the shelf surface instead of inheriting native overhang and lift. Versioned staging and SHA-256 comparisons update unchanged files without overwriting personal edits. Rollback restores the prior stock. Bookshelf version support and HTTPS update code remain unchanged.
+
 # 1.1.2
 
 Restores verified HTTPS on KOReader 2026.07.1 KindleHF. Checks the certificate chain with LuaSec and the actual server name with LibreSSL before sending each request. Adds stage-specific diagnostics and update logging. Includes a separate recovery helper for 1.1.0 and 1.1.1. No changes to artwork, settings, rendering or rollback.

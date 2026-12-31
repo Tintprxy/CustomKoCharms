@@ -63,7 +63,7 @@ local U=require("ckc_updates")
 local installed=false
 require("ckc_install").apply=function(_,bytes,v)
     if port=="live" then
-        assert(bytes:sub(1,2)=="PK" and #bytes>3000000)
+        assert(bytes:sub(1,2)=="PK" and bytes:find("customkocharms.koplugin/main.lua",1,true))
         print("Verified public ZIP",v,#bytes)
     else
         assert(#bytes==3500000 and v=="1.1.2")

@@ -26,6 +26,7 @@ def isolate(tile):
         outside = nd.binary_propagation(rim & candidate, mask=candidate)
         coverage = np.clip((distance - 16) / 30, 0, 1)
         alpha[outside] = np.minimum(alpha[outside], coverage[outside] * 255)
+    alpha[alpha < 12] = 0
     labels, count = nd.label(alpha > 25, np.ones((3, 3)))
     sizes = np.bincount(labels.ravel(), minlength=count+1)
     keep = sizes >= max(5, alpha.size * .00012)
@@ -68,6 +69,25 @@ def grid_edges(im, n, axis):
     return edges
 
 
+def clear_gutters(im, edges, top, bottom):
+    """Center each cut on a nearby clear vertical gap, independently per row."""
+    a = np.asarray(im.getchannel("A"))[top:bottom]
+    radius = im.width // (len(edges)-1) // 7
+    out = edges.copy()
+    for i,(left,right) in enumerate(edges[1:-1],1):
+        if left!=right or radius<3:
+            continue
+        start=left-radius
+        clear=(a[:,start:right+radius].max(axis=0)<12)
+        gaps=nd.find_objects(nd.label(clear)[0])
+        if gaps:
+            gap=max((g[0] for g in gaps),key=lambda g:g.stop-g.start)
+            if gap.stop-gap.start>=4:
+                x=start+(gap.start+gap.stop)//2
+                out[i]=(x,x)
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sheet", type=Path)
@@ -81,27 +101,39 @@ def main():
         parser.error("Use a simple folder name and positive dimensions")
     im = ImageOps.exif_transpose(Image.open(args.sheet)).convert("RGBA")
     xs,ys = grid_edges(im,args.columns,0),grid_edges(im,args.rows,1)
-    preview = Image.new("RGB",(args.columns*192,args.rows*192),"#96ada9")
+    cuts=[clear_gutters(im,xs,ys[j][1],ys[j+1][0]) for j in range(args.rows)]
+    preview = Image.new("RGB",(args.columns*220,args.rows*220),"#e8e2d2")
     draw = ImageDraw.Draw(preview)
     flagged, result = [], {}
     for i in range(args.rows*args.columns):
         y,x = divmod(i,args.columns)
-        bounds = xs[x][1],ys[y][1],xs[x+1][0],ys[y+1][0]
+        bounds = cuts[y][x][1],ys[y][1],cuts[y][x+1][0],ys[y+1][0]
         try:
             art,cut = isolate(im.crop(bounds))
         except ValueError as exc:
             raise SystemExit(f"Cell {i+1}: {exc}")
         art = ImageOps.contain(art,(248,248),Image.Resampling.LANCZOS)
+        # Trim faint resampling halos before fixing the common baseline.
+        art = art.crop(art.getchannel("A").point(lambda a: 255 if a>=12 else 0).getbbox())
         canvas = Image.new("RGBA",(256,256))
-        canvas.paste(art,((256-art.width)//2,252-art.height))
+        canvas.paste(art,((256-art.width)//2,254-art.height))
         labels = NAMES.get(name,[])
         stem = labels[i] if i<len(labels) else f"{name}-{i+1:02}"
         result[f"{stem}--{i+1:02}.png"] = canvas
-        thumb = canvas.resize((192,192),Image.Resampling.LANCZOS)
-        preview.paste(thumb,(192*x,192*y),thumb)
+        # Reference books are 200 px tall. The maximum slot is 80% of that.
+        left, floor = 220*x, 220*y+207
+        draw.rectangle((left,floor,left+219,floor+12),fill="#704936")
+        draw.line((left,floor,left+219,floor),fill="#bc9268",width=3)
+        for dx,height,color in [(1,184,"#47615e"),(23,200,"#903e2d"),(196,176,"#48566b")]:
+            bx=left+dx
+            draw.rounded_rectangle((bx,floor-height,bx+20,floor-1),3,fill=color)
+            for offset in (10,14,height-18,height-14):
+                draw.line((bx+1,floor-offset,bx+19,floor-offset),fill="#dabb86")
+        thumb = canvas.resize((160,160),Image.Resampling.LANCZOS)
+        preview.paste(thumb,(left+40,floor-159),thumb)
         if cut:
             flagged.append(i+1)
-            draw.rectangle((192*x,192*y,192*x+191,192*y+191),outline="red",width=2)
+            draw.rectangle((left,floor-205,left+219,floor+10),outline="red",width=2)
     Path("previews").mkdir(exist_ok=True)
     preview.save(f"previews/{name}.png")
     if flagged:

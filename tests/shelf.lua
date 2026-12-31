@@ -20,6 +20,17 @@ local B={init=function() end,_pagePxCapture=function() return true end,
          _pageAheadSafe=function() return true end}
 local legacy=version=="6.0.2"
 if legacy then B._pagePxCapture=nil; B._pageAheadSafe=nil end
+-- Exercise the actual positioning and row transfer code for each checkout.
+local function upstream(file,method,owner)
+    local f=assert(io.open(book.."/lib/"..file..".lua"))
+    local code=f:read("*a")
+    f:close()
+    local section=assert(code:match("(function "..method.."%b().-\nend)"))
+    local fn=assert(loadstring("local "..owner.."={}\n"..section.."\nreturn "..owner))
+    return fn()
+end
+local spine=upstream("bookshelf_spine_shelf","SpineShelf.ornamentY","SpineShelf")
+B._hangUnder=upstream("bookshelf_widget","BookshelfWidget:_hangUnder","BookshelfWidget")._hangUnder
 loaded["lib/bookshelf_widget"]=B
 local O=require("lib/bookshelf_ornaments")
 local saved={}
@@ -87,3 +98,30 @@ m[1].callback()
 assert((legacy or B._pageAheadSafe()) and show():find("native"))
 m[#m].callback()
 assert(legacy or not B._pageAheadSafe())
+
+-- The shelf surface stays at 110, even with native overhang, lift or crop.
+local function check(w,y,floor)
+    local edge
+    local bb={alphablitFrom=function(_,pic,x,dy,sx,sy,width,h)
+        assert(not pic:match("^native"))
+        edge=dy+h
+    end}
+    O.Ornament.paintTo(w,bb,100,y)
+    assert(edge==floor,tostring(edge).." expected "..tostring(floor))
+end
+for _,lift in ipairs({0,0.1,-0.15}) do
+    shelf.page=shelf.page+1
+    local pl=O.place({path="native",aspect=1,overhang=0.25,lift=lift},80,110,{},1)
+    local y=spine.ornamentY(pl,110)
+    check({placement=pl,dimen={}},y,110)
+    local slice=setmetatable({crop={x=0,y=0,w=80,h=111-y}},{__index=pl})
+    check({placement=slice,dimen={}},y,110)
+    slice.crop={x=0,y=111-y,w=80,h=pl.h-111+y}
+    check({placement=slice,dimen={}},111,nil)
+end
+shelf.page=shelf.page+1
+local pl=O.place({aspect=1,anchor="top"},80,110,{},1)
+local w={placement=pl,dimen={},overlap_offset={0,-4}}
+local rows={{},{_orn_list={{w=w,t=1,rh=130,gap=0}},_hanging={w}}}
+B._hangUnder(shelf,rows,130)
+check(w,w.overlap_offset[2],240)
