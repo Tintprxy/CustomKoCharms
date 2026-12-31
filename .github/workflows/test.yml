@@ -1,4 +1,4 @@
-name: Test and package
+name: Test and package (manual run publishes v1.0.0)
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -26,3 +26,23 @@ jobs:
         with:
           name: CustomKoCharms-build
           path: CustomKoCharms.zip
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CustomKoCharms-build
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create v1.0.0 CustomKoCharms.zip --target "$GITHUB_SHA" \
+            --title "CustomKoCharms v1.0.0" \
+            --notes "Experimental Kindle Colorsoft build for AndyHazz Bookshelf 7.0.2. Includes 30 AI adaptations of the supplied reference images. Physical testing pending. Exit KOReader, extract CustomKoCharms.zip into koreader/plugins, and keep Bookshelf spine ornaments enabled at a nonzero frequency. Open Tools → More tools → CustomKoCharms. See the [installation and rollback guide](https://github.com/$GH_REPO/blob/v1.0.0/README.md)."
+          gh release download v1.0.0 -p CustomKoCharms.zip -D verify
+          cmp CustomKoCharms.zip verify/CustomKoCharms.zip
+          sha256sum CustomKoCharms.zip
