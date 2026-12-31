@@ -116,9 +116,10 @@ local function get(url,asset)
     if not f then fail("CA bundle",err) end
     f:close()
     loadCrypto()
-    local headers={["user-agent"]="CustomKoCharms/1.1.2",accept=asset and
-        "application/octet-stream" or "application/vnd.github+json"}
     for i=1,2 do
+        -- A transport may mutate headers. Never carry those across hosts.
+        local headers={["user-agent"]="CustomKoCharms/1.1.2",accept=asset and
+            "application/octet-stream" or "application/vnd.github+json"}
         local host=url:match("^https://([%w.%-]+)/")
         if not ((i==1 and host=="api.github.com") or
             (i==2 and asset and (host=="release-assets.githubusercontent.com"
